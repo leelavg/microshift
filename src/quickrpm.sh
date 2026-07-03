@@ -81,7 +81,7 @@ function download_script() {
 function install_microshift_packages() {
     # Disable weak dependencies to avoid the deployment of the microshift-networking
     # RPM, which is not necessary when microshift-kindnet RPM is installed.
-    local pkgs=(microshift microshift-kindnet microshift-topolvm)
+    local pkgs=(microshift microshift-kindnet microshift-whereabouts microshift-topolvm)
     if [ "${WITH_CONSOLE}" = "1" ]; then
         pkgs+=(microshift-console)
     fi

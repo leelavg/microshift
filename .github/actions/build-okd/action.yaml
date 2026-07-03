@@ -2,9 +2,17 @@ name: build-okd-images
 description: Reusable action to build OKD images
 
 inputs:
+  ushift-git-url:
+    description: MicroShift source repository URL
+    required: false
+    default: https://github.com/openshift/microshift.git
   ushift-gitref:
     description: MicroShift git ref built and deployed with the generated OKD images to verify compatibility
     required: true
+  okd-branch:
+    description: Optional OpenShift component branch override
+    required: false
+    default: ""
   okd-version-tag:
     description: OKD release version tag from https://quay.io/repository/okd/scos-release?tab=tags
     required: true
@@ -21,6 +29,10 @@ inputs:
   token:
     description: Token for the GitHub Container Registry
     required: true
+  whereabouts-only:
+    description: Build only Whereabouts and update an existing OKD release
+    required: false
+    default: false
 
 runs:
   using: "composite"
@@ -50,7 +62,11 @@ runs:
         # 'release-X.Y' branches, and the versions prior to 4.21 use CentOS
         # Stream 9 as the bootc base image.
         cd ${GITHUB_WORKSPACE}/
-        echo "ocp-branch=$(./src/release/ocp_branch.sh "${{ inputs.ushift-gitref }}")" >> "${GITHUB_OUTPUT}"
+        ocp_branch="${{ inputs.okd-branch }}"
+        if [ -z "${ocp_branch}" ]; then
+          ocp_branch="$(./src/release/ocp_branch.sh "${{ inputs.ushift-gitref }}")"
+        fi
+        echo "ocp-branch=${ocp_branch}" >> "${GITHUB_OUTPUT}"
         echo "bootc-image-tag=$(./src/release/bootc_image_tag.sh "${{ inputs.ushift-gitref }}")" >> "${GITHUB_OUTPUT}"
 
     - name: Build and push OKD images to staging registry
@@ -62,13 +78,16 @@ runs:
         # The 'staging' mode builds images locally AND pushes them to staging registry
         # Staging registry is automatically derived as: $(dirname target-registry)/okd-staging
         # This allows testing before promoting to production
+        mode=staging
+        [ "${{ inputs.whereabouts-only }}" = "true" ] && mode=staging-whereabouts
         TARGET_REGISTRY="${{ inputs.target-registry }}" ./src/okd/build_images.sh \
-          staging \
+          "${mode}" \
           "${{ inputs.okd-version-tag }}" \
           "${{ steps.parameters.outputs.ocp-branch }}" \
           "${{ inputs.target-arch }}"
 
     - name: Build MicroShift RPMs using staging OKD images
+      if: inputs.whereabouts-only != 'true'
       shell: bash
       run: |
         # See https://github.com/microshift-io/microshift/blob/main/docs/build.md
@@ -92,12 +111,14 @@ runs:
         # The same OKD version is used for both architectures; only the target
         # architecture payload comes from the staging registry.
         make rpm \
+          USHIFT_GIT_URL="${{ inputs.ushift-git-url }}" \
           USHIFT_GITREF="${{ inputs.ushift-gitref }}" \
           OKD_VERSION_TAG="${{ inputs.okd-version-tag }}" \
           "${OKD_OVERRIDE}" \
           RPM_OUTDIR=/mnt/rpms
 
     - name: Build MicroShift bootc container image
+      if: inputs.whereabouts-only != 'true'
       shell: bash
       run: |
         # See https://github.com/microshift-io/microshift/blob/main/docs/build.md
@@ -112,6 +133,7 @@ runs:
           BOOTC_IMAGE_TAG="${{ steps.parameters.outputs.bootc-image-tag }}" \
 
     - name: Run a test to verify that MicroShift is functioning properly
+      if: inputs.whereabouts-only != 'true'
       shell: bash
       run: |
         # See https://github.com/microshift-io/microshift/blob/main/docs/run.md
@@ -134,8 +156,10 @@ runs:
         cd ${GITHUB_WORKSPACE}/
         # Only push to production if all tests passed
         # This ensures we don't publish broken OKD images to production
+        mode=production
+        [ "${{ inputs.whereabouts-only }}" = "true" ] && mode=production-whereabouts
         TARGET_REGISTRY="${{ inputs.target-registry }}" ./src/okd/build_images.sh \
-          production \
+          "${mode}" \
           "${{ inputs.okd-version-tag }}" \
           "${{ steps.parameters.outputs.ocp-branch }}" \
           "${{ inputs.target-arch }}"

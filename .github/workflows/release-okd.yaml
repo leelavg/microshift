@@ -11,9 +11,17 @@ on:
     - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
+      ushift-git-url:
+        default: "https://github.com/leelavg/microshift-ocp.git"
+        description: MicroShift source repository URL
+        type: string
       ushift-gitref:
-        default: "main"
+        default: "builds-5.1"
         description: MicroShift git ref built and deployed with the generated OKD images to verify compatibility
+        type: string
+      okd-branch:
+        default: "release-5.0"
+        description: OpenShift component source branch
         type: string
       okd-version-tag:
         default: "latest"
@@ -23,11 +31,23 @@ on:
         default: "ghcr.io/microshift-io/okd"
         description: Target registry for the OKD release images for ARM (the default is redirected to the fork's own registry)
         type: string
+      whereabouts-only:
+        default: false
+        description: Build only Whereabouts and update existing OKD releases
+        type: boolean
   workflow_call:
     inputs:
+      ushift-git-url:
+        default: "https://github.com/leelavg/microshift-ocp.git"
+        description: MicroShift source repository URL
+        type: string
       ushift-gitref:
-        default: "main"
+        default: "builds-5.1"
         description: MicroShift git ref built and deployed with the generated OKD images to verify compatibility
+        type: string
+      okd-branch:
+        default: "release-5.0"
+        description: OpenShift component source branch
         type: string
       okd-version-tag:
         default: "latest"
@@ -37,6 +57,10 @@ on:
         default: "ghcr.io/microshift-io/okd"
         description: Target registry for the OKD release images for ARM (the default is redirected to the fork's own registry)
         type: string
+      whereabouts-only:
+        default: false
+        description: Build only Whereabouts and update existing OKD releases
+        type: boolean
     outputs:
       okd-arm-target-registry:
         description: The effective OKD ARM target registry
@@ -47,7 +71,9 @@ on:
 # context covers both cases, and the environment variables hold the defaults
 # for the scheduled runs.
 env:
-  USHIFT_GITREF: ${{ inputs.ushift-gitref || 'main' }}
+  USHIFT_GIT_URL: ${{ inputs.ushift-git-url || 'https://github.com/leelavg/microshift-ocp.git' }}
+  USHIFT_GITREF: ${{ inputs.ushift-gitref || 'builds-5.1' }}
+  OKD_BRANCH: ${{ inputs.okd-branch || 'release-5.0' }}
   OKD_VERSION_TAG: ${{ inputs.okd-version-tag || 'latest' }}
   OKD_ARM_TARGET_REGISTRY: ${{ inputs.okd-arm-target-registry || 'ghcr.io/microshift-io/okd' }}
 
@@ -114,6 +140,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ "${{ inputs.whereabouts-only }}" = "true" ]; then
+            echo "exists=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
           if ./src/okd/release_exists.sh \
               "${{ steps.set-version.outputs.okd-version-tag }}" \
               arm64 \
@@ -141,11 +171,14 @@ jobs:
       - name: Run the OKD release images build action
         uses: ./.github/actions/build-okd
         with:
+          ushift-git-url: ${{ env.USHIFT_GIT_URL }}
           ushift-gitref: ${{ env.USHIFT_GITREF }}
+          okd-branch: ${{ env.OKD_BRANCH }}
           okd-version-tag: ${{ needs.check-okd-release-existence.outputs.okd-version-tag }}
           target-arch: arm64
           target-registry: ${{ needs.check-okd-release-existence.outputs.okd-arm-target-registry }}
           token: ${{ github.token }}
+          whereabouts-only: ${{ inputs.whereabouts-only }}
 
       # Cleanup stays under the same lock and runs even if the build fails.
       # When production images are reused, the entire job is skipped.

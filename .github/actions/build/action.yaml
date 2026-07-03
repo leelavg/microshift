@@ -2,12 +2,20 @@ name: build-microshift
 description: Reusable action to build MicroShift RPMs and container images
 
 inputs:
+  ushift-git-url:
+    description: MicroShift source repository URL
+    required: false
+    default: https://github.com/openshift/microshift.git
   ushift-gitref:
     description: MicroShift git ref (branch, tag, commit) from https://github.com/openshift/microshift/branches
     required: true
   okd-version-tag:
     description: OKD version tag from https://quay.io/repository/okd/scos-release?tab=tags
     required: true
+  okd-release-image-x86-64:
+    description: Optional amd64 OKD release image repository without a tag
+    required: false
+    default: ""
   okd-release-image-aarch64:
     description: OKD ARM release image repository used by the RPM builds
     required: false
@@ -32,6 +40,14 @@ inputs:
     description: Enable Multus CNI
     required: false
     default: 0
+  with-olm:
+    description: Enable OLM
+    required: false
+    default: 0
+  with-topolvm:
+    description: Build the image with TopoLVM
+    required: false
+    default: 1
   with-console:
     description: Enable MicroShift Web Console
     required: false
@@ -48,6 +64,10 @@ inputs:
     description: Skip the prebuild step
     required: false
     default: false
+  kine-version:
+    description: Kine version tag from https://github.com/k3s-io/kine/releases
+    required: false
+    default: v0.18.0
 
 runs:
   using: "composite"
@@ -69,10 +89,18 @@ runs:
 
         # Run the RPM build process.
         cd ${GITHUB_WORKSPACE}/
+        make_args=()
+        if [ -n "${{ inputs.okd-release-image-x86-64 }}" ]; then
+          make_args+=("OKD_RELEASE_IMAGE_X86_64=${{ inputs.okd-release-image-x86-64 }}")
+        fi
+        if [ -n "${{ inputs.okd-release-image-aarch64 }}" ]; then
+          make_args+=("OKD_RELEASE_IMAGE_AARCH64=${{ inputs.okd-release-image-aarch64 }}")
+        fi
         make rpm \
+          USHIFT_GIT_URL="${{ inputs.ushift-git-url }}" \
           USHIFT_GITREF="${{ inputs.ushift-gitref }}" \
           OKD_VERSION_TAG="${{ inputs.okd-version-tag }}" \
-          OKD_RELEASE_IMAGE_AARCH64="${{ inputs.okd-release-image-aarch64 }}" \
+          "${make_args[@]}" \
           RPM_OUTDIR=/mnt/rpms
 
     - name: Pull the bootc base image
@@ -116,13 +144,16 @@ runs:
         [ "${{ inputs.isolated-network }}" = "1" ] && make_opts+=("EMBED_CONTAINER_IMAGES=1")
         [ "${{ inputs.isolated-network }}" = "1" ] && make_opts+=("EMBED_TEST_IMAGE=1")
         [ "${{ inputs.ovnk-networking }}"  = "1" ] && make_opts+=("WITH_KINDNET=0")
-        [ "${{ inputs.with-multus }}"     = "1" ] && make_opts+=("WITH_MULTUS=1")
-        [ "${{ inputs.with-console }}"    = "1" ] && make_opts+=("WITH_CONSOLE=1")
+        [ "${{ inputs.with-multus }}"      = "1" ] && make_opts+=("WITH_MULTUS=1")
+        [ "${{ inputs.with-olm }}"         = "1" ] && make_opts+=("WITH_OLM=1")
+        [ "${{ inputs.with-topolvm }}"     = "0" ] && make_opts+=("WITH_TOPOLVM=0")
+        [ "${{ inputs.with-console }}"     = "1" ] && make_opts+=("WITH_CONSOLE=1")
 
         make image \
           BOOTC_IMAGE_URL="${{ inputs.bootc-image-url }}" \
           BOOTC_IMAGE_TAG="${{ inputs.bootc-image-tag }}" \
           OKD_VERSION_TAG="${{ inputs.okd-version-tag }}" \
+          KINE_VERSION="${{ inputs.kine-version }}" \
           "${make_opts[@]}"
 
     - name: Run a test to verify that MicroShift is functioning properly
@@ -135,9 +166,10 @@ runs:
         # Adjust the make options based on the inputs
         make_opts=()
         [ "${{ inputs.isolated-network }}" = "1" ] && make_opts+=("ISOLATED_NETWORK=1")
+        make_opts+=("WITH_TOPOLVM=${{ inputs.with-topolvm }}")
 
         # Run the MicroShift container
-        make run ${make_opts[@]}
+        make run "${make_opts[@]}"
 
         # Start-stop test with readiness check
         make run-ready
@@ -149,14 +181,14 @@ runs:
           ./src/network_smoke_test.sh "${network_mode}"
 
         # Run a test to verify that TopoLVM is functioning properly (skip in isolated-network mode)
-        if [ "${{ inputs.isolated-network }}" != "1" ]; then
+        if [ "${{ inputs.with-topolvm }}" = "1" ] && [ "${{ inputs.isolated-network }}" != "1" ]; then
           make env "CMD=./src/topolvm/tests/createWorkloads.sh"
         fi
         if [ "${{ inputs.with-console }}" = "1" ]; then
           ./src/console/tests/smoke_test.sh
         fi
         for i in $(seq 2 ${{ inputs.node-count }}); do
-          make add-node
+          make add-node WITH_TOPOLVM="${{ inputs.with-topolvm }}"
         done
 
         make run-healthy

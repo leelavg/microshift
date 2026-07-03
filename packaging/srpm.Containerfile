@@ -24,6 +24,7 @@ ARG SPEC_CONSOLE=/tmp/console.spec
 ARG LVMD_CONFIG_SCRIPT=/tmp/prepare_lvmd_config.sh
 ARG VG_NAME
 ARG SPARE_GB
+ARG SPEC_WHEREABOUTS=/tmp/whereabouts.spec
 
 # Verify mandatory build arguments
 RUN if [ -z "${OKD_VERSION_TAG}" ]; then \
@@ -73,20 +74,23 @@ COPY ./src/console/console.spec "${SPEC_CONSOLE}"
 COPY ./src/console/assets/ ./assets/optional/console/
 COPY ./src/console/greenboot/ ./packaging/greenboot/
 
-# The Kindnet, Multus and Console assets are replaced in a separate instruction from the
+COPY ./src/whereabouts/whereabouts.spec "${SPEC_WHEREABOUTS}"
+COPY ./src/whereabouts/assets/whereabouts/ ./assets/optional/whereabouts/
+
+# The Multus and Console assets are replaced in a separate instruction from the
 # TopoLVM configuration above to keep the unrelated steps independent.
 # hadolint ignore=DL3059
-RUN ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace-kindnet "${OKD_RELEASE_IMAGE_X86_64}"  "${OKD_VERSION_TAG}" && \
-    ARCH="aarch64" "${USHIFT_PREBUILD_SCRIPT}" --replace-kindnet "${OKD_RELEASE_IMAGE_AARCH64}" "${OKD_VERSION_TAG}" && \
-    ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace-multus  "${OKD_RELEASE_IMAGE_X86_64}"  "${OKD_VERSION_TAG}" && \
+RUN ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace-multus  "${OKD_RELEASE_IMAGE_X86_64}"  "${OKD_VERSION_TAG}" && \
     ARCH="aarch64" "${USHIFT_PREBUILD_SCRIPT}" --replace-multus  "${OKD_RELEASE_IMAGE_AARCH64}" "${OKD_VERSION_TAG}" && \
-    ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace-console "${OKD_RELEASE_IMAGE_X86_64}"  "${OKD_VERSION_TAG}"
+    ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace-console "${OKD_RELEASE_IMAGE_X86_64}"  "${OKD_VERSION_TAG}" && \
+    ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace-whereabouts "${OKD_RELEASE_IMAGE_X86_64}"  "${OKD_VERSION_TAG}" && \
+    ARCH="aarch64" "${USHIFT_PREBUILD_SCRIPT}" --replace-whereabouts "${OKD_RELEASE_IMAGE_AARCH64}" "${OKD_VERSION_TAG}"
 
 COPY --chmod=755 ./src/image/modify-spec.py ${USHIFT_MODIFY_SPEC_SCRIPT}
 # Disable the RPM and SRPM checks in the make-rpm.sh script
 # and modify the microshift.spec to remove packages not yet supported by the upstream
 RUN sed -i -e 's,CHECK_RPMS="y",,g' -e 's,CHECK_SRPMS="y",,g' ./packaging/rpm/make-rpm.sh && \
-    "${USHIFT_MODIFY_SPEC_SCRIPT}" ./packaging/rpm/microshift.spec "${SPEC_KINDNET}" "${SPEC_TOPOLVM}" "${SPEC_CONSOLE}"
+    "${USHIFT_MODIFY_SPEC_SCRIPT}" ./packaging/rpm/microshift.spec "${SPEC_KINDNET}" "${SPEC_TOPOLVM}" "${SPEC_CONSOLE}" "${SPEC_WHEREABOUTS}"
 
 COPY --chmod=755 ./src/image/build-rpms.sh ${USHIFT_BUILDRPMS_SCRIPT}
 ARG BUILD_TIMESTAMP

@@ -24,12 +24,14 @@ The following options can be specified in the make command line using the `NAME=
 
 | Name            | Required | Default  | Comments |
 |-----------------|----------|----------|----------|
+| USHIFT_GIT_URL  | no       | https://github.com/openshift/microshift.git | MicroShift source repository URL |
 | USHIFT_GITREF   | no       | main     | [MicroShift repository branches](https://github.com/openshift/microshift/branches) |
 | OKD_VERSION_TAG | no       | latest   | [OKD version tags](https://quay.io/repository/okd/scos-release?tab=tags), the same for all architectures |
 | SRPM_WORKDIR    | no       | /tmp/... | SRPM repository output directory |
 
 The `main` MicroShift repository branch and the latest OKD version tag
-are used by default if unspecified.
+are used by default if unspecified. The source repository can be changed with
+`USHIFT_GIT_URL`.
 
 ```bash
 make srpm
@@ -46,9 +48,10 @@ SRPMs are available in '/tmp/microshift-srpms-1tzW3h'
 ```
 
 Notes:
-- The MicroShift repository branch and the OKD version tag used to build the
-  SRPM can be overridden by specifying `USHIFT_GITREF` and `OKD_VERSION_TAG`
-  make command line arguments. The same OKD version is used for all
+- The MicroShift repository URL and branch, and the OKD version tag used to
+  build the SRPM can be overridden by specifying `USHIFT_GIT_URL`,
+  `USHIFT_GITREF`, and `OKD_VERSION_TAG` make command line arguments. The
+  same OKD version is used for all
   architectures, while the OKD release image repositories differ per
   architecture and can be overridden individually. For example, the
   `aarch64` repository can be pointed at the upstream
